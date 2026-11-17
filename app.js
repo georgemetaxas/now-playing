@@ -17,7 +17,20 @@ function loadConfig() {
   let stored = {};
   try { stored = JSON.parse(localStorage.getItem(CFG_KEY)) || {}; }
   catch (e) { stored = {}; }
-  return { ...DEFAULTS, ...stored };
+  const merged = { ...DEFAULTS, ...stored };
+  // Point a device at an account by URL, e.g. ?user=someaccount — the API key
+  // is shared (it reads any public account), so usually only `user` is needed.
+  // Persist it so it sticks even if the query string is later dropped (e.g. a
+  // Home-Screen web app). Precedence: URL > saved > default.
+  try {
+    const p = new URLSearchParams(location.search);
+    const u = (p.get("user") || "").trim();
+    const k = (p.get("key") || "").trim();
+    if (u) merged.user = u;
+    if (k) merged.key = k;
+    if (u || k) localStorage.setItem(CFG_KEY, JSON.stringify(merged));
+  } catch (e) {}
+  return merged;
 }
 function saveConfig() { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); }
 
