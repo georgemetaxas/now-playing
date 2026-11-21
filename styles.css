@@ -181,6 +181,13 @@ body.albumart #backdrop, body.albumart #vignette { display: none; }
   font-weight: 500; opacity: .85;
   animation: rise .6s .08s ease both;
 }
+/* much bigger artist/year on the full-bleed (full-screen) view */
+#player:not(.albumart) #subtitle {
+  margin-top: .3em;
+  font-size: 48px; /* iOS<13.4 fallback */
+  font-size: clamp(30px, 4.4vw, 58px);
+  font-weight: 600;
+}
 
 /* ---- Screensaver (Tron neon cover-art wall) ---- */
 #screensaver { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 2; background: #04060a; }
