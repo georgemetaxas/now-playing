@@ -5,10 +5,10 @@
    ============================================================ */
 const CFG_KEY = "ynp-config";
 
-// Built-in defaults (Last.fm read API key is safe to expose client-side).
+// Built-in default ListenBrainz username (override per device via ?user= or
+// Settings). ListenBrainz's "playing now" read API is free and needs no key.
 const DEFAULTS = {
   user: "gogom222",
-  key: "7e6ab4d4806c231978b21444a58f5f7e",
 };
 
 const cfg = loadConfig();
@@ -44,7 +44,7 @@ const els = {
   layoutToggle: $("layout-toggle"), screensaver: $("screensaver"),
   mosaic: $("mosaic"), clock: $("clock"), date: $("date"),
   settings: $("settings"),
-  cfgUser: $("cfg-user"), cfgKey: $("cfg-key"),
+  cfgUser: $("cfg-user"),
 };
 
 /* ============================================================
@@ -61,7 +61,8 @@ let idleTimer = null;                   // grace timer before falling back to sc
 const IDLE_DELAY_MS = 25000;            // keep last track up this long after it stops
 
 /* ============================================================
-   Last.fm polling
+   ListenBrainz "now playing" polling
+   (Last.fm locked its API behind paid Pro; ListenBrainz is free & open)
    ============================================================ */
 const POLL_MS = 7000;
 const STALL_RELOAD_MS = 150000;    // if no successful poll for 2.5 min, reload
@@ -70,62 +71,63 @@ const ART_SIZE = (("ontouchstart" in window) || window.innerWidth < 900)
   ? "600x600bb" : "1000x1000bb";
 let lastPollOk = Date.now();        // timestamp of the last successful poll
 
-async function lastfm(method, params = {}) {
-  if (!cfg.user || !cfg.key) return null;
-  const url = new URL("https://ws.audioscrobbler.com/2.0/");
-  url.search = new URLSearchParams({
-    method, api_key: cfg.key, format: "json", ...params,
-    _: Date.now(),   // cache-bust: iOS Safari ignores cache:no-store on GETs
-  }).toString();
-  // abort hung requests so polls can't pile up on a long-running kiosk tab
-  const ctrl = new AbortController();
+const LB_BASE = "https://api.listenbrainz.org/1/";
+
+async function listenbrainz(path) {
+  if (!cfg.user) return null;
+  // cache-bust: iOS Safari ignores cache:no-store on GETs
+  const url = LB_BASE + path + (path.indexOf("?") >= 0 ? "&" : "?") + "_=" + Date.now();
+  const ctrl = new AbortController();           // abort hung requests
   const t = setTimeout(() => ctrl.abort(), 8000);
   try {
     const res = await fetch(url, { signal: ctrl.signal, cache: "no-store" });
-    if (!res.ok) throw new Error("Last.fm " + res.status);
+    if (!res.ok) throw new Error("ListenBrainz " + res.status);
     return await res.json();
   } finally {
     clearTimeout(t);
   }
 }
 
+// Cover Art Archive thumbnail from a ListenBrainz mbid_mapping / release object.
+function caaArt(m) {
+  if (!m) return "";
+  const mbid = m.caa_release_mbid, id = m.caa_id;
+  if (!mbid || id === undefined || id === null) return "";
+  return "https://archive.org/download/mbid-" + mbid +
+         "/mbid-" + mbid + "-" + id + "_thumb500.jpg";
+}
+
 async function poll() {
-  if (!cfg.user || !cfg.key) { toScreensaver(); return; }
+  if (!cfg.user) { toScreensaver(); return; }
   try {
-    const data = await lastfm("user.getRecentTracks", { user: cfg.user, limit: 8 });
-    const tracks = (data && data.recenttracks && data.recenttracks.track) || [];
-    const list = Array.isArray(tracks) ? tracks : [tracks];
+    const data = await listenbrainz("user/" + encodeURIComponent(cfg.user) + "/playing-now");
     lastPollOk = Date.now();
-
-    // collect cover art for the mosaic
-    artCache = list.map(t => pickImage(t.image)).filter(Boolean);
-
-    const now = list.find(t => t["@attr"] && t["@attr"].nowplaying === "true");
-    if (now) { clearIdle(); await showTrack(now); }
-    else scheduleIdle();
+    const listens = (data && data.payload && data.payload.listens) || [];
+    const now = listens[0];                      // playing-now returns 0 or 1
+    if (now && now.track_metadata) {
+      const m = now.track_metadata;
+      clearIdle();
+      await showTrack({
+        artist: m.artist_name || "",
+        title: m.track_name || "",
+        album: m.release_name || "",
+        art: caaArt(m.mbid_mapping),
+      });
+    } else {
+      scheduleIdle();
+    }
   } catch (e) {
     console.error(e);
   }
 }
 
-function pickImage(images, size = "extralarge") {
-  if (!Array.isArray(images)) return "";
-  const order = ["mega", "extralarge", "large", "medium", "small"];
-  const start = order.indexOf(size);
-  for (let i = Math.max(0, start); i < order.length; i++) {
-    const m = images.find(im => im.size === order[i]);
-    if (m && m["#text"]) return m["#text"];
-  }
-  return "";
-}
-
 /* ============================================================
    Show a track
    ============================================================ */
-async function showTrack(t) {
-  const title = t.name;
-  const artist = (t.artist && (t.artist["#text"] || t.artist.name)) || "";
-  const album = (t.album && t.album["#text"]) || "";
+async function showTrack(np) {
+  const title = np.title;
+  const artist = np.artist;
+  const album = np.album;
   const key = artist + " — " + title;
 
   toPlayer();
@@ -133,24 +135,24 @@ async function showTrack(t) {
   if (key === currentKey) return; // same track, nothing to refresh
   currentKey = key;
 
-  // 1) Update text (and any Last.fm art) IMMEDIATELY so the change feels
-  //    instant even on slow hardware. Hi-res art + year are filled in after.
+  // 1) Update text + any art we already have IMMEDIATELY (ListenBrainz often
+  //    includes a Cover Art Archive thumb) so the change feels instant.
   els.title.textContent = title;
   els.subtitle.textContent = artist;
   retrigger(els.title); retrigger(els.subtitle);
   applyTitleScroll();
 
-  const lfArt = pickImage(t.image);
-  if (lfArt && !isPlaceholderArt(lfArt)) {
+  const lbArt = np.art || "";
+  if (lbArt) {
     els.art.style.backgroundImage = "";
-    els.art.src = lfArt;
-    els.backdrop.style.backgroundImage = `url("${lfArt}")`;
-    applyAccent(lfArt);
+    els.art.src = lbArt;
+    els.backdrop.style.backgroundImage = `url("${lbArt}")`;
+    applyAccent(lbArt);
   }
 
-  // 2) Resolve the best-matching cover + release year in the background. Bail
-  //    out if the track has changed again while we were waiting.
-  const resolved = await resolveArt(artist, title, album, lfArt);
+  // 2) Resolve the best-matching hi-res cover + release year in the background.
+  //    Bail out if the track has changed again while we were waiting.
+  const resolved = await resolveArt(artist, title, album, lbArt);
   if (currentKey !== key) return;
 
   const art = resolved.art || "";
@@ -410,21 +412,13 @@ async function fetchYear(artist, title, album) {
   if (yearCache[ck]) return yearCache[ck];
   let year = "";
   try {
-    const info = await lastfm("track.getInfo", { artist, track: title });
-    const wiki = info && info.track && info.track.wiki && info.track.wiki.published; // e.g. "06 Sep 2011, 14:00"
-    const m = wiki && wiki.match(/\b(19|20)\d{2}\b/);
-    if (m) year = m[0];
+    const q = encodeURIComponent(`recording:"${title}" AND artist:"${artist}"`);
+    const res = await fetch(
+      `https://musicbrainz.org/ws/2/recording?query=${q}&fmt=json&limit=1`);
+    const j = await res.json();
+    const date = j && j.recordings && j.recordings[0] && j.recordings[0]["first-release-date"];
+    if (date) year = date.slice(0, 4);
   } catch (e) {}
-  if (!year) {
-    try {
-      const q = encodeURIComponent(`recording:"${title}" AND artist:"${artist}"`);
-      const res = await fetch(
-        `https://musicbrainz.org/ws/2/recording?query=${q}&fmt=json&limit=1`);
-      const j = await res.json();
-      const date = j && j.recordings && j.recordings[0] && j.recordings[0]["first-release-date"];
-      if (date) year = date.slice(0, 4);
-    } catch (e) {}
-  }
   yearCache[ck] = year;
   return year;
 }
@@ -540,18 +534,25 @@ function flipRandomTile() {
 
 // Your library: top albums (reliable art) folded in with recent tracks
 async function fetchLibrary() {
+  const arts = [];
   try {
-    const data = await lastfm("user.getTopAlbums", {
-      user: cfg.user, period: "3month", limit: 60,
-    });
-    const albums = (data && data.topalbums && data.topalbums.album) || [];
-    const arts = albums.map(a => pickImage(a.image))
-      .filter(u => u && !isPlaceholderArt(u));
-    if (arts.length) {
-      libraryArt = arts;
-      if (view === "screensaver") { buildMosaic(); startFlips(); }
-    }
-  } catch (e) { /* keep whatever pool we have */ }
+    const s = await listenbrainz("stats/user/" + encodeURIComponent(cfg.user) +
+      "/releases?count=80&range=all_time");
+    const rel = (s && s.payload && s.payload.releases) || [];
+    rel.forEach(r => { const a = caaArt(r); if (a) arts.push(a); });
+  } catch (e) {}
+  if (arts.length < 12) {       // new account / little history → use recent listens
+    try {
+      const l = await listenbrainz("user/" + encodeURIComponent(cfg.user) + "/listens?count=100");
+      const ls = (l && l.payload && l.payload.listens) || [];
+      ls.forEach(x => { const a = caaArt((x.track_metadata || {}).mbid_mapping); if (a) arts.push(a); });
+    } catch (e) {}
+  }
+  const uniq = arts.filter((a, i) => arts.indexOf(a) === i);
+  if (uniq.length) {
+    libraryArt = uniq;
+    if (view === "screensaver") { buildMosaic(); startFlips(); }
+  }
 }
 
 function tickClock() {
@@ -570,14 +571,12 @@ $("settings-btn").addEventListener("click", openSettings);
 $("cfg-close").addEventListener("click", () => els.settings.classList.add("hidden"));
 $("cfg-save").addEventListener("click", () => {
   cfg.user = els.cfgUser.value.trim();
-  cfg.key = els.cfgKey.value.trim();
   saveConfig();
   els.settings.classList.add("hidden");
   poll();
 });
 function openSettings() {
   els.cfgUser.value = cfg.user || "";
-  els.cfgKey.value = cfg.key || "";
   els.settings.classList.remove("hidden");
 }
 
@@ -630,7 +629,7 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) poll();
 });
 setInterval(() => {
-  if (cfg.user && cfg.key && Date.now() - lastPollOk > STALL_RELOAD_MS) {
+  if (cfg.user && Date.now() - lastPollOk > STALL_RELOAD_MS) {
     location.reload();
   }
 }, 30000);
@@ -639,7 +638,7 @@ setInterval(() => {
 // (Healthy dot + frozen art means the scrobbler went quiet — reload YT Music.)
 const liveDot = $("live-dot");
 function updateLiveDot() {
-  const configured = !!(cfg.user && cfg.key);
+  const configured = !!cfg.user;
   const healthy = configured && (Date.now() - lastPollOk < 25000);
   liveDot.classList.toggle("live", healthy);
   liveDot.classList.toggle("stale", configured && !healthy);
@@ -647,4 +646,4 @@ function updateLiveDot() {
 updateLiveDot();
 setInterval(updateLiveDot, 5000);
 
-if (!cfg.user || !cfg.key) openSettings();
+if (!cfg.user) openSettings();

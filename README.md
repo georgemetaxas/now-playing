@@ -6,19 +6,19 @@ It's a pure static site — no backend — so it hosts free on GitHub Pages and 
 
 ## How it knows what you're playing
 
-YouTube Music has no official now-playing API, so this app reads your **Last.fm** feed:
+YouTube Music has no official now-playing API, so this app reads your **ListenBrainz** feed (free, open, no API key):
 
-1. Create a free Last.fm account.
-2. Install the free **Web Scrobbler** browser extension ([Chrome/Edge/Brave](https://chromewebstore.google.com/detail/web-scrobbler/hhinaapppaileiechjoiifaancjggfjm) · [Firefox](https://addons.mozilla.org/en-US/firefox/addon/web-scrobbler/)) on any browser where you play YouTube Music. It detects YT Music playback and reports it to Last.fm in real time.
-3. Open this app, hit ⚙ **Settings**, and enter your Last.fm username + a free [API key](https://www.last.fm/api/account/create).
+1. Create a free [ListenBrainz](https://listenbrainz.org) account.
+2. Install the free **Web Scrobbler** browser extension ([Chrome/Edge/Brave](https://chromewebstore.google.com/detail/web-scrobbler/hhinaapppaileiechjoiifaancjggfjm) · [Firefox](https://addons.mozilla.org/en-US/firefox/addon/web-scrobbler/)) on any browser where you play YouTube Music. It detects YT Music playback and reports it in real time. In Web Scrobbler → Accounts, enable **ListenBrainz** and paste your user token (listenbrainz.org → Settings).
+3. Open this app, hit ⚙ **Settings**, and enter your ListenBrainz username (or open the page with `?user=yourname`).
 
-The app polls Last.fm every 10s and reflects your current track on any device showing the page.
+The app polls ListenBrainz every 10s and reflects your current track on any device showing the page.
 
 ## Features
 
-- **Full-bleed cover art** (high-res via iTunes artwork lookup, falls back to Last.fm art)
+- **Full-bleed cover art** (high-res via iTunes artwork lookup, falls back to Cover Art Archive)
 - **Art ↔ Video** toggle — video mode embeds the matching YouTube result (no API key needed)
-- **Year** resolved from Last.fm, falling back to MusicBrainz
+- **Year** from iTunes, falling back to MusicBrainz
 - **Screensaver** — big clock + date over an animated mosaic of your recent cover art
 - **Fullscreen** button for kiosk/standalone displays
 

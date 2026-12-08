@@ -1,7 +1,7 @@
 # Tapo light sync 💡
 
 Tints a TP-Link **Tapo LED strip (L900 / L920 / L930)** to match the cover art
-of whatever you're playing on YouTube Music — driven by the same Last.fm feed as
+of whatever you're playing on YouTube Music — driven by the same ListenBrainz feed as
 the [Now Playing](../README.md) display.
 
 This is a small Python script that runs in the background on a computer **on the
@@ -11,7 +11,7 @@ this helper does the polling and lighting.
 
 ## How it works
 
-Every few seconds it asks Last.fm what's playing, finds the cover art (hi-res via
+Every few seconds it asks ListenBrainz what's playing, finds the cover art (hi-res via
 iTunes, same as the display), extracts the most vivid colour, and sets the
 strip's hue/saturation to match. When nothing's playing it dims to a warm idle
 (configurable).
@@ -34,7 +34,7 @@ Fill in `config.json`:
 | `strip_ip` (per location) | The strip's local IP — **Tapo app → strip → Settings (gear) → Device Info → IP Address**, or your router's client list. Give it a DHCP reservation so it doesn't change. |
 | `model` (per location) | `l900`, `l920`, or `l930`. |
 | `mac` (per location, optional) | The strip's MAC address. If set, the agent recovers automatically when the router gives the strip a new IP — it re-scans, finds it by MAC, reconnects, and saves the new IP. Without a MAC it still recovers by finding any Tapo device on that subnet. So a DHCP reservation is nice-to-have, not required. |
-| `lastfm_user` / `lastfm_key` | Already filled with the Now Playing defaults. |
+| `listenbrainz_user` | The ListenBrainz username whose plays drive this location (free, no API key). Use a different account per location so they don't clash. Older configs with `lastfm_user` still work as a fallback. |
 | `brightness` | Playing brightness, 1–100. |
 | `idle_mode` | `restore` (back to the colour set in Google Home — default), `dim` (warm low light), `off` (turn strip off), or `keep` (hold last colour). |
 

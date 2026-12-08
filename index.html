@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20260629p" />
+  <link rel="stylesheet" href="styles.css?v=20261208a" />
 </head>
 <body>
   <!-- Ambient blurred backdrop (fills full screen behind everything) -->
@@ -21,7 +21,7 @@
   <div id="vignette"></div>
 
   <!-- feed status: faint when live, red when polling has stalled -->
-  <div id="live-dot" title="Last.fm feed status"></div>
+  <div id="live-dot" title="ListenBrainz feed status"></div>
 
   <!-- NOW PLAYING (full-bleed art) -->
   <main id="player">
@@ -62,21 +62,18 @@
   <div id="settings" class="hidden">
     <div class="panel">
       <h2>Setup</h2>
-      <label>Last.fm username
-        <input id="cfg-user" type="text" placeholder="your-lastfm-username" autocomplete="off" />
-      </label>
-      <label>Last.fm API key
-        <input id="cfg-key" type="text" placeholder="32-char API key" autocomplete="off" />
-        <small>Get one free at <a href="https://www.last.fm/api/account/create" target="_blank" rel="noopener">last.fm/api/account/create</a></small>
+      <label>ListenBrainz username
+        <input id="cfg-user" type="text" placeholder="your-listenbrainz-username" autocomplete="off" />
+        <small>Free account at <a href="https://listenbrainz.org" target="_blank" rel="noopener">listenbrainz.org</a> — no API key needed.</small>
       </label>
       <div class="row">
         <button id="cfg-save" class="primary">Save</button>
         <button id="cfg-close">Close</button>
       </div>
-      <p class="hint">Play music on YouTube Music with the free <a href="https://chromewebstore.google.com/detail/web-scrobbler/hhinaapppaileiechjoiifaancjggfjm" target="_blank" rel="noopener">Web Scrobbler</a> extension installed — it reports tracks to Last.fm and this screen reflects them live.</p>
+      <p class="hint">Play music on YouTube Music with the free <a href="https://chromewebstore.google.com/detail/web-scrobbler/hhinaapppaileiechjoiifaancjggfjm" target="_blank" rel="noopener">Web Scrobbler</a> extension, connected to <strong>ListenBrainz</strong> (Web Scrobbler → Accounts → ListenBrainz, paste your user token). This screen reflects what you play, live.</p>
     </div>
   </div>
 
-  <script src="app.js?v=20260629p"></script>
+  <script src="app.js?v=20261208a"></script>
 </body>
 </html>

@@ -47,7 +47,11 @@ def load_config():
     # env overrides (handy for secrets)
     cfg["tapo_email"] = os.environ.get("TAPO_EMAIL", cfg.get("tapo_email", "")).strip()
     cfg["tapo_password"] = os.environ.get("TAPO_PASSWORD", cfg.get("tapo_password", "")).strip()
-    for key in ("tapo_email", "tapo_password", "lastfm_user", "lastfm_key"):
+    # ListenBrainz username (falls back to the old lastfm_user field so existing
+    # configs keep working — just create a ListenBrainz account with that name
+    # or set "listenbrainz_user").
+    cfg["listenbrainz_user"] = (cfg.get("listenbrainz_user") or cfg.get("lastfm_user") or "").strip()
+    for key in ("tapo_email", "tapo_password", "listenbrainz_user"):
         if not cfg.get(key):
             sys.exit(f"config.json is missing required field: {key}")
 
@@ -237,29 +241,27 @@ async def connect_strip(client, strip, loc_name):
 
 
 # ----------------------------------------------------------------------------
-# Last.fm now-playing
+# ListenBrainz now-playing (free, no API key)
 # ----------------------------------------------------------------------------
+def _caa_art(m):
+    m = m or {}
+    mbid, cid = m.get("caa_release_mbid"), m.get("caa_id")
+    if not mbid or cid is None:
+        return ""
+    return f"https://archive.org/download/mbid-{mbid}/mbid-{mbid}-{cid}_thumb500.jpg"
+
+
 def get_now_playing(cfg):
-    """Return (artist, title, album, lastfm_image) or None if nothing is playing."""
-    params = {
-        "method": "user.getRecentTracks", "user": cfg["lastfm_user"],
-        "api_key": cfg["lastfm_key"], "format": "json", "limit": 1,
-    }
-    r = requests.get("https://ws.audioscrobbler.com/2.0/", params=params, timeout=10)
+    """Return (artist, title, album, fallback_image) or None if nothing is playing."""
+    user = urllib.parse.quote(cfg["listenbrainz_user"])
+    r = requests.get(f"https://api.listenbrainz.org/1/user/{user}/playing-now", timeout=10)
     r.raise_for_status()
-    tracks = r.json().get("recenttracks", {}).get("track", [])
-    if isinstance(tracks, dict):
-        tracks = [tracks]
-    for t in tracks:
-        if t.get("@attr", {}).get("nowplaying") == "true":
-            img = ""
-            for im in t.get("image", []):
-                if im.get("#text"):
-                    img = im["#text"]
-            artist = t.get("artist", {}).get("#text", "")
-            album = t.get("album", {}).get("#text", "")
-            return artist, t.get("name", ""), album, img
-    return None
+    listens = (r.json().get("payload") or {}).get("listens") or []
+    if not listens:
+        return None
+    m = listens[0].get("track_metadata") or {}
+    return (m.get("artist_name", ""), m.get("track_name", ""),
+            m.get("release_name", ""), _caa_art(m.get("mbid_mapping")))
 
 
 # ----------------------------------------------------------------------------
@@ -431,7 +433,7 @@ async def main():
     where = ", ".join(
         f"{l['name']} (" + ", ".join(s['ip'] for s in l['strips']) + ")"
         for l in cfg["locations"])
-    print(f"Watching {cfg['lastfm_user']}. Locations: {where}")
+    print(f"Watching ListenBrainz user {cfg['listenbrainz_user']}. Locations: {where}")
 
     client = None
     active_loc = None      # the location dict we're currently at

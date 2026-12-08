@@ -2,8 +2,7 @@
   "tapo_email": "your-tplink-account@email.com",
   "tapo_password": "your-tplink-account-password",
 
-  "lastfm_user": "gogom222",
-  "lastfm_key": "7e6ab4d4806c231978b21444a58f5f7e",
+  "listenbrainz_user": "your-listenbrainz-username",
 
   "poll_seconds": 8,
   "brightness": 80,
