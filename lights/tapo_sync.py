@@ -251,12 +251,33 @@ def _caa_art(m):
     return f"https://archive.org/download/mbid-{mbid}/mbid-{mbid}-{cid}_thumb500.jpg"
 
 
+class FeedError(Exception):
+    """ListenBrainz didn't give us usable data this time (flaky, or a browser check)."""
+
+
 def get_now_playing(cfg):
-    """Return (artist, title, album, fallback_image) or None if nothing is playing."""
+    """Return (artist, title, album, fallback_image) or None if nothing is playing.
+
+    ListenBrainz sometimes answers with a "Verifying your browser" page instead
+    of JSON. That can't (and shouldn't) be solved from a script, so retry a few
+    times and raise FeedError if it never comes good.
+    """
     user = urllib.parse.quote(cfg["listenbrainz_user"])
-    r = requests.get(f"https://api.listenbrainz.org/1/user/{user}/playing-now", timeout=10)
-    r.raise_for_status()
-    listens = (r.json().get("payload") or {}).get("listens") or []
+    url = f"https://api.listenbrainz.org/1/user/{user}/playing-now"
+    data, last = None, "no response"
+    for attempt in range(3):
+        try:
+            r = requests.get(url, timeout=10)
+            if r.status_code == 200 and r.text.lstrip().startswith("{"):
+                data = r.json()
+                break
+            last = f"HTTP {r.status_code}" + (" (browser check)" if "Verifying your browser" in r.text else "")
+        except requests.RequestException as e:
+            last = type(e).__name__
+        time.sleep(1 + attempt)
+    if data is None:
+        raise FeedError(last)
+    listens = (data.get("payload") or {}).get("listens") or []
     if not listens:
         return None
     m = listens[0].get("track_metadata") or {}
@@ -440,6 +461,7 @@ async def main():
     units = []             # per-strip runtime: [{cfg, device, home}, ...]
     last_key = None        # last track we set a colour for
     active = False         # are we currently overriding the strips for playback?
+    feed_fails = 0         # consecutive ListenBrainz failures
 
     while True:
         try:
@@ -476,6 +498,9 @@ async def main():
                 continue
 
             np = get_now_playing(cfg)
+            if feed_fails:
+                print(f"· ListenBrainz back after {feed_fails} failed check(s)")
+                feed_fails = 0
             if np:
                 if not active:
                     # idle → playing: snapshot each strip's current state.
@@ -513,6 +538,15 @@ async def main():
                 last_key = None
                 print("· stopped → restored the strips to their previous state")
             # Steady idle (not active): never touch the strips.
+        except FeedError as e:
+            # ListenBrainz hiccup: keep the strips exactly as they are and try
+            # again next loop. Log only occasionally so the log stays readable.
+            feed_fails += 1
+            if feed_fails in (1, 10) or feed_fails % 100 == 0:
+                print(f"· ListenBrainz not answering properly ({e}) — holding lights, retrying "
+                      f"[{feed_fails} in a row]", file=sys.stderr)
+            await asyncio.sleep(cfg["poll_seconds"])
+            continue
         except Exception as e:
             # Tapo sessions expire, or a strip may be briefly unreachable — drop
             # the devices so the next loop reconnects (never disturbs `active`

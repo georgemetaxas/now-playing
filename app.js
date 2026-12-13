@@ -65,7 +65,7 @@ const IDLE_DELAY_MS = 25000;            // keep last track up this long after it
    (Last.fm locked its API behind paid Pro; ListenBrainz is free & open)
    ============================================================ */
 const POLL_MS = 7000;
-const STALL_RELOAD_MS = 150000;    // if no successful poll for 2.5 min, reload
+const STALL_RELOAD_MS = 600000;    // if no successful poll for 10 min, reload
 // Smaller artwork on phones/tablets — decodes far faster on older GPUs
 const ART_SIZE = (("ontouchstart" in window) || window.innerWidth < 900)
   ? "600x600bb" : "1000x1000bb";
@@ -73,7 +73,18 @@ let lastPollOk = Date.now();        // timestamp of the last successful poll
 
 const LB_BASE = "https://api.listenbrainz.org/1/";
 
+// ListenBrainz sometimes answers with a "Verifying your browser" page instead
+// of JSON (it can't be passed from a script). Retry a few times before giving up.
 async function listenbrainz(path) {
+  let err = null;
+  for (let i = 0; i < 3; i++) {
+    try { return await listenbrainzOnce(path); }
+    catch (e) { err = e; await new Promise(r => setTimeout(r, 800 + i * 700)); }
+  }
+  throw err;
+}
+
+async function listenbrainzOnce(path) {
   if (!cfg.user) return null;
   // cache-bust: iOS Safari ignores cache:no-store on GETs
   const url = LB_BASE + path + (path.indexOf("?") >= 0 ? "&" : "?") + "_=" + Date.now();
@@ -82,7 +93,9 @@ async function listenbrainz(path) {
   try {
     const res = await fetch(url, { signal: ctrl.signal, cache: "no-store" });
     if (!res.ok) throw new Error("ListenBrainz " + res.status);
-    return await res.json();
+    const text = await res.text();
+    if (text.charAt(0) !== "{") throw new Error("ListenBrainz sent a browser check, not data");
+    return JSON.parse(text);
   } finally {
     clearTimeout(t);
   }
@@ -532,9 +545,20 @@ function flipRandomTile() {
   }, 370);
 }
 
-// Your library: top albums (reliable art) folded in with recent tracks
+// Your library: top albums (reliable art) folded in with recent tracks.
+// Kept in localStorage so the wall still fills if ListenBrainz is being flaky.
+function wallKey() { return "np_wall_" + (cfg.user || ""); }
+function loadSavedWall() {
+  try {
+    const a = JSON.parse(localStorage.getItem(wallKey()) || "[]");
+    if (a && a.length) libraryArt = a;
+  } catch (e) {}
+}
+let libraryRetry = null;
 async function fetchLibrary() {
+  clearTimeout(libraryRetry);
   const arts = [];
+  let gotListens = false;
   try {
     const s = await listenbrainz("stats/user/" + encodeURIComponent(cfg.user) +
       "/releases?count=80&range=all_time");
@@ -545,13 +569,17 @@ async function fetchLibrary() {
     try {
       const l = await listenbrainz("user/" + encodeURIComponent(cfg.user) + "/listens?count=100");
       const ls = (l && l.payload && l.payload.listens) || [];
+      gotListens = true;
       ls.forEach(x => { const a = caaArt((x.track_metadata || {}).mbid_mapping); if (a) arts.push(a); });
     } catch (e) {}
   }
   const uniq = arts.filter((a, i) => arts.indexOf(a) === i);
   if (uniq.length) {
     libraryArt = uniq;
+    try { localStorage.setItem(wallKey(), JSON.stringify(uniq)); } catch (e) {}
     if (view === "screensaver") { buildMosaic(); startFlips(); }
+  } else if (!gotListens || arts.length === 0) {
+    libraryRetry = setTimeout(fetchLibrary, 2 * 60 * 1000);   // try again soon
   }
 }
 
@@ -602,6 +630,7 @@ els.art.addEventListener("error", () => {
 });
 
 applyLayout();
+loadSavedWall();
 buildEq();
 toScreensaver();
 tickClock();
