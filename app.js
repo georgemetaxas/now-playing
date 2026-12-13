@@ -169,6 +169,7 @@ async function showTrack(np) {
   if (currentKey !== key) return;
 
   const art = resolved.art || "";
+  if (art) addToWall(art);
   if (art) {
     els.art.style.backgroundImage = "";
     els.art.src = art;
@@ -554,6 +555,14 @@ function loadSavedWall() {
     if (a && a.length) libraryArt = a;
   } catch (e) {}
 }
+// Every cover the display shows also goes on the wall (and is saved), so the
+// wall builds up from what you play even when ListenBrainz history won't load.
+function addToWall(art) {
+  art = (art || "").replace(/\/\d+x\d+bb\.jpg$/, "/300x300bb.jpg");   // small tiles
+  if (!art || libraryArt.indexOf(art) >= 0) return;
+  libraryArt = [art].concat(libraryArt).slice(0, 150);
+  try { localStorage.setItem(wallKey(), JSON.stringify(libraryArt)); } catch (e) {}
+}
 let libraryRetry = null;
 async function fetchLibrary() {
   clearTimeout(libraryRetry);
@@ -575,8 +584,8 @@ async function fetchLibrary() {
   }
   const uniq = arts.filter((a, i) => arts.indexOf(a) === i);
   if (uniq.length) {
-    libraryArt = uniq;
-    try { localStorage.setItem(wallKey(), JSON.stringify(uniq)); } catch (e) {}
+    libraryArt = uniq.concat(libraryArt.filter(a => uniq.indexOf(a) < 0)).slice(0, 150);
+    try { localStorage.setItem(wallKey(), JSON.stringify(libraryArt)); } catch (e) {}
     if (view === "screensaver") { buildMosaic(); startFlips(); }
   } else if (!gotListens || arts.length === 0) {
     libraryRetry = setTimeout(fetchLibrary, 2 * 60 * 1000);   // try again soon
